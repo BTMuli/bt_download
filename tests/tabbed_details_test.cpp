@@ -109,7 +109,7 @@ void run_tabbed_details_tests() {
     {
         bt::Engine engine([](const std::string&, const nlohmann::json&) {});
         engine.dispatch("engine.initialize", {
-            {"protocolVersion", "1.9"}, {"statePath", path_utf8(state_path)}});
+            {"protocolVersion", "1.10"}, {"statePath", path_utf8(state_path)}});
         const auto network = engine.dispatch("engine.status", nlohmann::json::object()).at("network");
         expect(network.at("listening").is_boolean() && network.at("dhtRunning").is_boolean()
                 && network.at("listeners").is_array() && network.at("portMappings").is_array(),

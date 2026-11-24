@@ -25,6 +25,7 @@ namespace bt {
 
 class PeerIdentityStore;
 class TrackerPeerStore;
+struct UploadControl;
 
 class Engine {
 public:
@@ -54,6 +55,7 @@ private:
     nlohmann::json reannounce_task(const nlohmann::json& params);
     nlohmann::json network_status_locked() const;
     nlohmann::json set_file_priorities(const nlohmann::json& params);
+    nlohmann::json set_upload_enabled(const nlohmann::json& params);
     nlohmann::json pause_task(const nlohmann::json& params, bool stop = false);
     nlohmann::json resume_task(const nlohmann::json& params);
     nlohmann::json retry_task(const nlohmann::json& params);
@@ -80,6 +82,7 @@ private:
     void apply_additional_trackers_to_all_locked(bool reannounce);
     void apply_shared_download_budget_locked();
     bool effective_seeding_enabled() const noexcept;
+    bool effective_upload_enabled(const TaskSnapshot& task) const;
     std::optional<SeedStopReason> seed_stop_reason_for(const TaskSnapshot& task) const;
     EngineConfig effective_config() const;
     void refresh_system_cost_locked();
@@ -112,6 +115,7 @@ private:
     std::unordered_map<std::string, libtorrent::torrent_handle> handles_;
     std::unordered_map<std::string, std::shared_ptr<PeerIdentityStore>> peer_identities_;
     std::unordered_map<std::string, std::shared_ptr<TrackerPeerStore>> tracker_peers_;
+    std::unordered_map<std::string, std::shared_ptr<UploadControl>> upload_controls_;
     std::unordered_map<std::string, DownloadTimer> download_timers_;
     std::unordered_map<std::string, std::unordered_map<std::string, int>> tracker_reply_peers_;
     nlohmann::json listen_results_ = nlohmann::json::object();

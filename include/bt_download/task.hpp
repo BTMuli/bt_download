@@ -23,6 +23,7 @@ enum class TaskState {
 
 enum class SeedStopReason {
     disabled,
+    upload_disabled,
     ratio,
     time,
     constrained,
@@ -39,6 +40,7 @@ struct TaskSnapshot {
     TaskState state{TaskState::queued};
     std::string source_kind;
     bool manual{false};
+    bool upload_enabled{true};
     std::string source;
     std::filesystem::path save_path;
     std::string display_name;

@@ -9,6 +9,7 @@
 #include "system_cost.hpp"
 #include "tracker_config.hpp"
 #include "tracker_peers.hpp"
+#include "upload_control.hpp"
 
 #include <algorithm>
 #include <array>
@@ -325,6 +326,7 @@ nlohmann::json Engine::dispatch(const std::string& method, const nlohmann::json&
     if (method == "task.trackers") return get_task_trackers(params);
     if (method == "task.reannounce") return reannounce_task(params);
     if (method == "task.setFilePriorities") return set_file_priorities(params);
+    if (method == "task.setUploadEnabled") return set_upload_enabled(params);
     if (method == "task.pause") return pause_task(params);
     if (method == "task.stop") return pause_task(params, true);
     if (method == "task.resume") return resume_task(params);
@@ -394,6 +396,7 @@ nlohmann::json Engine::initialize(const nlohmann::json& params) {
             handles_.clear();
             peer_identities_.clear();
             tracker_peers_.clear();
+            upload_controls_.clear();
             download_timers_.clear();
             tasks_.clear();
             session_.reset();
@@ -512,7 +515,13 @@ bool Engine::effective_seeding_enabled() const noexcept {
     return config_.seeding_enabled && !(config_.conserve_on_metered_or_low_power && constrained_mode_);
 }
 
+bool Engine::effective_upload_enabled(const TaskSnapshot& task) const {
+    return task.upload_enabled && !seed_ratio_limit_reached(
+        config_.seed_ratio_limit, task.uploaded_bytes, task.total_bytes);
+}
+
 std::optional<SeedStopReason> Engine::seed_stop_reason_for(const TaskSnapshot& task) const {
+    if (!task.upload_enabled) return SeedStopReason::upload_disabled;
     if (!config_.seeding_enabled) return SeedStopReason::disabled;
     if (config_.conserve_on_metered_or_low_power && constrained_mode_) {
         return SeedStopReason::constrained;
@@ -923,6 +932,7 @@ nlohmann::json Engine::add_task(const nlohmann::json& params) {
 
     auto identities = track_peer_identities(add);
     auto tracker_peers = track_tracker_peers(add);
+    auto upload_control = install_upload_control(add, true);
     auto handle = session_->add_torrent(std::move(add), error);
     if (error) fail(-32000, "ENGINE_ADD_FAILED", error_message_utf8(error), true);
     apply_additional_trackers_locked(handle, false);
@@ -940,6 +950,7 @@ nlohmann::json Engine::add_task(const nlohmann::json& params) {
     handles_.emplace(task.id, handle);
     peer_identities_.emplace(task.id, std::move(identities));
     tracker_peers_.emplace(task.id, std::move(tracker_peers));
+    upload_controls_.emplace(task.id, std::move(upload_control));
     tasks_.emplace(task.id, task);
     if (kind == "magnet" && start) metadata_started_.emplace(task.id, std::chrono::steady_clock::now());
     persist_catalog_locked();
@@ -1418,6 +1429,44 @@ nlohmann::json Engine::set_file_priorities(const nlohmann::json& params) {
     return {{"priorities", std::move(response_priorities)}};
 }
 
+nlohmann::json Engine::set_upload_enabled(const nlohmann::json& params) {
+    std::scoped_lock lock(mutex_);
+    require_initialized();
+    auto& task = require_task_locked(params.at("id").get<std::string>());
+    if (task.source_kind == "http") {
+        fail(-32005, "TASK_UNAVAILABLE", "HTTP tasks do not upload payload");
+    }
+    const auto handle = handles_.find(task.id);
+    const auto control = upload_controls_.find(task.id);
+    if (handle == handles_.end() || control == upload_controls_.end()) {
+        fail(-32005, "TASK_UNAVAILABLE", "task has no active torrent handle", true);
+    }
+    const auto enabled = params.at("enabled").get<bool>();
+    if (task.upload_enabled == enabled) return {{"task", task}};
+    task.upload_enabled = enabled;
+    control->second->enabled.store(effective_upload_enabled(task));
+    if (!enabled && task.state == TaskState::seeding) {
+        task.seed_stop_reason = SeedStopReason::upload_disabled;
+        task.state = TaskState::completed;
+        handle->second.unset_flags(lt::torrent_flags::auto_managed);
+        handle->second.pause();
+        task.download_rate = 0;
+        task.upload_rate = 0;
+    } else if (enabled && task.state == TaskState::completed
+        && task.seed_stop_reason == SeedStopReason::upload_disabled) {
+        // Restoring upload does not override the global seeding limits.
+        task.seed_stop_reason = seed_stop_reason_for(task);
+        if (!task.seed_stop_reason) {
+            task.state = TaskState::seeding;
+            handle->second.resume();
+        }
+    }
+    request_resume_save_locked(task.id, false);
+    persist_catalog_locked();
+    emit_task("event.taskUpdated", task);
+    return {{"task", task}};
+}
+
 nlohmann::json Engine::pause_task(const nlohmann::json& params, bool stop) {
     std::scoped_lock lock(mutex_);
     require_initialized();
@@ -1635,6 +1684,7 @@ nlohmann::json Engine::remove_task(const nlohmann::json& params) {
     handles_.erase(id);
     peer_identities_.erase(id);
     tracker_peers_.erase(id);
+    upload_controls_.erase(id);
     download_timers_.erase(id);
     tracker_reply_peers_.erase(id);
     http_downloads_.forget_progress(id);
@@ -1704,6 +1754,7 @@ void Engine::finalize_locked() {
     handles_.clear();
     peer_identities_.clear();
     tracker_peers_.clear();
+    upload_controls_.clear();
     download_timers_.clear();
     session_.reset();
 }
@@ -1720,7 +1771,7 @@ void Engine::persist_catalog_locked() {
         task_json.push_back(std::move(item));
     }
     const nlohmann::json catalog = {
-        {"schemaVersion", 4}, {"config", config_json(config_)}, {"tasks", std::move(task_json)}};
+        {"schemaVersion", 5}, {"config", config_json(config_)}, {"tasks", std::move(task_json)}};
     const auto target = state_path_ / "catalog.json";
     const auto temporary = state_path_ / "catalog.json.tmp";
     {
@@ -1743,7 +1794,7 @@ bool Engine::load_catalog_locked() {
         std::ifstream input(catalog_path, std::ios::binary);
         const auto catalog = nlohmann::json::parse(input);
         const int schema_version = catalog.value("schemaVersion", 0);
-        if (schema_version < 1 || schema_version > 4) return false;
+        if (schema_version < 1 || schema_version > 5) return false;
         if (catalog.contains("config")) {
             config_ = apply_config_patch(config_, catalog["config"]);
             if (schema_version == 1) {
@@ -1759,6 +1810,7 @@ bool Engine::load_catalog_locked() {
             try {
                 auto migrated = item;
                 if (schema_version < 4) migrated["downloadMilliseconds"] = 0;
+                if (schema_version < 5) migrated["uploadEnabled"] = true;
                 auto task = migrated.get<TaskSnapshot>();
                 if (schema_version == 1 && task.state == TaskState::completed) {
                     task.seed_stop_reason = SeedStopReason::disabled;
@@ -1868,6 +1920,7 @@ bool Engine::load_catalog_locked() {
                 if (!should_resume) add.flags &= ~lt::torrent_flags::auto_managed;
                 auto identities = track_peer_identities(add);
                 auto tracker_peers = track_tracker_peers(add);
+                auto upload_control = install_upload_control(add, effective_upload_enabled(task));
                 auto handle = session_->add_torrent(std::move(add), error);
                 if (error) throw std::runtime_error(error_message_utf8(error));
                 apply_additional_trackers_locked(handle, false);
@@ -1875,6 +1928,7 @@ bool Engine::load_catalog_locked() {
                 handles_.emplace(task.id, handle);
                 peer_identities_.emplace(task.id, std::move(identities));
                 tracker_peers_.emplace(task.id, std::move(tracker_peers));
+                upload_controls_.emplace(task.id, std::move(upload_control));
                 if (stage_magnet_metadata) {
                     metadata_started_.insert_or_assign(task.id, std::chrono::steady_clock::now());
                 }
@@ -2234,6 +2288,7 @@ bool Engine::update_snapshots_locked(bool emit_events) {
         const auto previous_downloaded = task.downloaded_bytes;
         const auto previous_uploaded = task.uploaded_bytes;
         const auto previous_seeding_seconds = task.seeding_seconds;
+        const auto previous_seed_ratio_limit = task.seed_ratio_limit;
         const auto previous_download_rate = task.download_rate;
         const auto previous_upload_rate = task.upload_rate;
         const auto previous_peers = task.peers;
@@ -2257,6 +2312,11 @@ bool Engine::update_snapshots_locked(bool emit_events) {
         if (task.info_hash.empty()) task.info_hash = hash_string(status.info_hashes);
         if (const auto info = handle.torrent_file()) task.private_torrent = info->priv();
 
+        // Apply the ratio cap during download too. Keep the user's upload
+        // choice separate so raising the cap cannot undo a manual stop.
+        const bool upload_allowed = effective_upload_enabled(task);
+        upload_controls_.at(id)->enabled.store(upload_allowed);
+
         if (task.state == TaskState::error) next_state = TaskState::error;
         else if (status.errc) {
             next_state = TaskState::error;
@@ -2271,6 +2331,7 @@ bool Engine::update_snapshots_locked(bool emit_events) {
                 next_state = TaskState::completed;
             }
         } else if (next_state == TaskState::downloading
+            && upload_allowed
             && config_.conserve_on_metered_or_low_power && constrained_mode_
             && config_.constrained_upload_total_limit > 0
             && task.uploaded_bytes >= static_cast<std::uint64_t>(config_.constrained_upload_total_limit)) {
@@ -2304,6 +2365,7 @@ bool Engine::update_snapshots_locked(bool emit_events) {
         }
         const bool time_changed = update_download_time_locked(task);
         const bool progress_changed = time_changed || previous_downloaded != task.downloaded_bytes
+            || previous_seed_ratio_limit != task.seed_ratio_limit
             || previous_uploaded != task.uploaded_bytes
             || previous_seeding_seconds != task.seeding_seconds
             || previous_download_rate != task.download_rate || previous_upload_rate != task.upload_rate

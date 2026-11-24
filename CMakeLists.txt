@@ -50,6 +50,7 @@ add_library(bt_download_core
     src/tracker_config.cpp
     src/tracker_peer_store.cpp
     src/tracker_peers.cpp
+    src/upload_control.cpp
 )
 if(MSVC AND MSVC_VERSION EQUAL 1951)
     # The expanded engine implementation still triggers the compiler/runtime
@@ -77,7 +78,7 @@ if(WIN32)
 endif()
 target_compile_definitions(bt_download_core PUBLIC
     BT_DOWNLOAD_VERSION="${PROJECT_VERSION}"
-    BT_DOWNLOAD_PROTOCOL_VERSION="1.9"
+    BT_DOWNLOAD_PROTOCOL_VERSION="1.10"
     _WIN32_WINNT=0x0A00
 )
 if(MSVC)

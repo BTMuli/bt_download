@@ -56,6 +56,7 @@ TaskState task_state_from_string(std::string_view state) {
 std::string_view to_string(SeedStopReason reason) {
     switch (reason) {
     case SeedStopReason::disabled: return "disabled";
+    case SeedStopReason::upload_disabled: return "uploadDisabled";
     case SeedStopReason::ratio: return "ratio";
     case SeedStopReason::time: return "time";
     case SeedStopReason::constrained: return "constrained";
@@ -65,6 +66,7 @@ std::string_view to_string(SeedStopReason reason) {
 
 SeedStopReason seed_stop_reason_from_string(std::string_view reason) {
     if (reason == "disabled") return SeedStopReason::disabled;
+    if (reason == "uploadDisabled") return SeedStopReason::upload_disabled;
     if (reason == "ratio") return SeedStopReason::ratio;
     if (reason == "time") return SeedStopReason::time;
     if (reason == "constrained") return SeedStopReason::constrained;
@@ -85,6 +87,7 @@ void to_json(nlohmann::json& json, const TaskSnapshot& task) {
     json = {
         {"id", task.id}, {"state", to_string(task.state)}, {"sourceKind", task.source_kind},
         {"manual", task.manual},
+        {"uploadEnabled", task.upload_enabled},
         {"savePath", path_utf8(task.save_path)}, {"displayName", task.display_name},
         {"infoHash", task.info_hash.empty() ? nlohmann::json(nullptr) : nlohmann::json(task.info_hash)},
         {"totalBytes", task.total_bytes}, {"downloadedBytes", task.downloaded_bytes},
@@ -108,6 +111,7 @@ void from_json(const nlohmann::json& json, TaskSnapshot& task) {
     json.at("sourceKind").get_to(task.source_kind);
     // Catalog migration: tasks created before this field remain tracked.
     task.manual = json.value("manual", false);
+    json.at("uploadEnabled").get_to(task.upload_enabled);
     task.source = json.value("source", std::string{});
     task.save_path = path_from_utf8(json.at("savePath").get<std::string>());
     task.display_name = json.value("displayName", std::string{});

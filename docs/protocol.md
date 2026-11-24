@@ -1,13 +1,13 @@
 # bt_download 本地调用契约
 
-协议版本：`1.9`。传输为继承的 stdin/stdout 管道，编码为 UTF-8，每个 JSON-RPC 2.0 对象独占一行。单帧最大 1 MiB。客户端必须同时持续读取 stdout 和 stderr；stdout 不包含日志。
+协议版本：`1.10`。传输为继承的 stdin/stdout 管道，编码为 UTF-8，每个 JSON-RPC 2.0 对象独占一行。单帧最大 1 MiB。客户端必须同时持续读取 stdout 和 stderr；stdout 不包含日志。
 
 Windows 系统错误先从 Unicode 消息转换为 UTF-8，保留本地化内容。远端或未知来源的显示
 文本仍可能含非法 UTF-8 字节，输出 JSON 和持久化目录时将这些字节替换为 U+FFFD，
 保留合法 UTF-8、有效条目和业务字段，避免整帧失败并误报 `INVALID_PARAMS`。
 输入 JSON 仍严格解析，不放宽客户端必传字段或类型约束。
 
-客户端与引擎始终同版本发布，`engine.initialize` 的 `protocolVersion` 必须与引擎协议版本严格一致（`1.9`），不一致返回 `PROTOCOL_MISMATCH`；不再保留旧协议协商或回退路径。
+客户端与引擎始终同版本发布，`engine.initialize` 的 `protocolVersion` 必须与引擎协议版本严格一致（`1.10`），不一致返回 `PROTOCOL_MISMATCH`；不再保留旧协议协商或回退路径。
 
 下载详情按 Tab 拆分：`task.details` 只返回概览（任务、分片状态和文件/Peer 总数），Peer 与文件列表通过 `task.files` / `task.peers` 按需分页拉取。
 
@@ -37,10 +37,34 @@ Windows 系统错误先从 Unicode 消息转换为 UTF-8，保留本地化内容
 | `task.trackers` | `id`, 可选 `offset`/`limit`/`peerEndpoint` | 按本地接口及 v1/v2 返回 Tracker，可按关联 Peer 筛选 |
 | `task.reannounce` | `id` | 请求任务重新汇报，遵守 Tracker 的最小间隔 |
 | `task.setFilePriorities` | `id`, `priorities` | 更新多文件任务的单个或多个文件优先级 |
+| `task.setUploadEnabled` | `id`, `enabled` | 开关单个 BT 任务的数据上传，不暂停下载；返回更新后的任务快照 |
 | `task.pause` / `task.resume` | `id` | 持久暂停或继续 |
 | `task.stop` | `id` | 停止下载与上传，保留数据及记录，状态为 `stopped`；可用 `task.resume` 恢复 |
 | `task.retry` / `task.recheck` | `id` | 重试错误或强制校验 |
 | `task.remove` | `id`, 可选 `deleteData` | 默认只移除任务 |
+
+### 单任务上传开关（1.10）
+
+所有任务快照必含布尔字段 `uploadEnabled`，新任务默认为 `true`。
+`task.setUploadEnabled` 仅适用于有活动 torrent handle 的 BT 任务，HTTP 与已归档任务
+返回 `TASK_UNAVAILABLE`。`enabled` 必须为布尔值，重复设置同一值不改变任务。
+
+关闭后拒绝该任务的新数据块上传请求（包括 allowed-fast 请求），保留下载、元数据获取
+和必要的协议通信；已进入发送缓冲区的数据可能在关闭后的短时间内发出，速度仍按实测返回。
+开关独立于全局上传限速，不影响其他任务，暂停、继续、重试、重新校验和重启均保留该选择。
+下载完成后，禁止上传的任务直接进入 `completed`，`seedStopReason=uploadDisabled`。
+对仍有活动 handle 且因此结束做种的任务恢复上传时，重新应用全局做种开关、分享率、时间
+及受限环境策略；其他停止原因不会被清除。手动任务完成后仍按既有规则归档。
+
+分享率上限也适用于未完成的 BT 任务：当累计上传量达到
+`任务目标总大小 × seedRatioLimit` 时，仅禁止上传，任务继续下载，不提前进入 `completed`。
+`seedRatioLimit=0` 表示不使用分享率限制；未知总大小时不判断。此限制与手动开关分别判断，
+不会改写 `uploadEnabled` 或给未完成任务设置 `seedStopReason`。重启后根据已保存统计重新
+应用限制；调高或取消上限可重新允许上传，但不会解除手动停止。详情顶部提示达到分享率上限，
+上限生效期间禁用恢复上传操作，避免绕过限制。做种时间仍只限制下载完成后的做种。
+
+目录 schema 升至 5；旧目录迁移时为原有任务写入 `uploadEnabled=true`。
+协议解析不对缺失字段作回退。
 
 ### 强制重校验语义
 

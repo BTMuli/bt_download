@@ -17,7 +17,7 @@
 - 按分享率或时间先到即停的限量做种以及跨重启累计；
 - 多文件种子按文件选择与优先级（跳过/下载），随 resume 数据跨重启恢复；
 - 下载详情按 Tab 拆分：`task.details` 返回概览与文件/Peer 总数，`task.files` / `task.peers` 按窗口分页拉取；
-- 协议 `1.9` 与 BangumiToday 随包严格同步，不做旧版本协商或回退；
+- 协议 `1.10` 与 BangumiToday 随包严格同步，不做旧版本协商或回退；
 - 元数据阶段可查询 Peer 身份与连接诊断；`task.trackers` 分页展示逐接口/协议的 Tracker
   状态，`task.reannounce` 请求重汇报并遵守最小间隔；
 - Tracker 与 Peer 双向关联查询：记录真实响应的 URL 与节点地址，支持多来源、分页前
@@ -63,10 +63,10 @@ ctest --preset windows-x64-debug-tests
 
 ## 最小调用
 
-进程启动后先输出 `event.ready`。客户端随后初始化；`protocolVersion` 必须与引擎协议版本严格一致（当前为 `1.9`）：
+进程启动后先输出 `event.ready`。客户端随后初始化；`protocolVersion` 必须与引擎协议版本严格一致（当前为 `1.10`）：
 
 ```json
-{"jsonrpc":"2.0","id":"1","method":"engine.initialize","params":{"protocolVersion":"1.9","statePath":"C:\\Users\\me\\AppData\\Local\\BangumiToday\\bt_download"}}
+{"jsonrpc":"2.0","id":"1","method":"engine.initialize","params":{"protocolVersion":"1.10","statePath":"C:\\Users\\me\\AppData\\Local\\BangumiToday\\bt_download"}}
 ```
 
 添加任务：
