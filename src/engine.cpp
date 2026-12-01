@@ -907,7 +907,7 @@ nlohmann::json Engine::add_task(const nlohmann::json& params) {
         add.ti = std::move(info);
     } else {
         add = lt::parse_magnet_uri(source, error);
-        if (error || !add.info_hashes.has_v1() && !add.info_hashes.has_v2()) {
+        if (error || (!add.info_hashes.has_v1() && !add.info_hashes.has_v2())) {
             fail(-32010, "SOURCE_INVALID", "invalid magnet URI");
         }
         info_hash = hash_string(add.info_hashes);
