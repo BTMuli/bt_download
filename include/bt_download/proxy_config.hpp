@@ -26,5 +26,6 @@ struct EngineProxyConfig {
 
 EngineProxyConfig parse_proxy_config(const nlohmann::json& value);
 nlohmann::json proxy_status_json(const EngineProxyConfig& config);
+bool proxy_bypassed(std::string host, const std::vector<std::string>& rules);
 
 } // namespace bt

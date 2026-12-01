@@ -110,7 +110,7 @@ Windows 扩展长度路径访问文件，因此超过 `MAX_PATH` 的深目录负
 
 ### 应用系统代理
 
-`proxy` 是应用读取 Windows 当前用户代理后生成的运行期快照：
+`proxy` 是应用读取 Windows / macOS 系统静态代理或手动配置后生成的运行期快照：
 
 ```json
 {
@@ -127,10 +127,12 @@ Windows 扩展长度路径访问文件，因此超过 `MAX_PATH` 的深目录负
 }
 ```
 
-- HTTP 任务按源 URL 选择 `httpProxy` / `httpsProxy`，缺少对应端点时回退另一端点，
-  并按 `bypass` 决定直连；
+- HTTP 任务按源 URL 选择 `httpProxy` / `httpsProxy`，缺少对应端点时直连。
+  Windows 的缺省协议回退由客户端在快照中显式补全，macOS 保留各协议独立开关；
+  `bypass` 支持精确主机名、`*` 通配符、`<local>` 短主机名及 IPv4 / IPv6 CIDR，
+  也支持 macOS 的 `169.254/16` 等缩写 IPv4 网段。只比较 URL 中的主机，不额外做 DNS 解析；
 - libtorrent 使用 `peerProxy` 代理 Peer、Web Seed、HTTP(S) Tracker 和主机名解析。
-  热更新时引擎暂停并恢复 libtorrent 会话，使既有连接按新配置重建。Windows 提供
+  热更新时引擎暂停并恢复 libtorrent 会话，使既有连接按新配置重建。系统或手动配置提供
   HTTP 代理时，BT 侧通过 HTTP CONNECT 建立 TCP 连接；
 - 代理启用且 `peerProxy` 可用时，DHT、LSD、UPnP 与 NAT-PMP 会关闭，UDP Tracker
   也无法通过 HTTP 代理，避免这些通道绕过代理；

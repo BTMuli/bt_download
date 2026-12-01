@@ -77,41 +77,6 @@ std::optional<std::string> url_part(CURLU* handle, CURLUPart part, unsigned int 
     return value;
 }
 
-bool wildcard_match(std::string_view pattern, std::string_view value) {
-    std::size_t pattern_index = 0;
-    std::size_t value_index = 0;
-    std::size_t wildcard_index = std::string_view::npos;
-    std::size_t wildcard_value_index = 0;
-    while (value_index < value.size()) {
-        if (pattern_index < pattern.size()
-            && pattern[pattern_index] == value[value_index]) {
-            ++pattern_index;
-            ++value_index;
-        } else if (pattern_index < pattern.size() && pattern[pattern_index] == '*') {
-            wildcard_index = pattern_index++;
-            wildcard_value_index = value_index;
-        } else if (wildcard_index != std::string_view::npos) {
-            pattern_index = wildcard_index + 1;
-            value_index = ++wildcard_value_index;
-        } else {
-            return false;
-        }
-    }
-    while (pattern_index < pattern.size() && pattern[pattern_index] == '*') ++pattern_index;
-    return pattern_index == pattern.size();
-}
-
-bool proxy_bypassed(std::string host, const std::vector<std::string>& rules) {
-    host = lowercase_ascii(std::move(host));
-    while (!host.empty() && host.back() == '.') host.pop_back();
-    for (auto rule : rules) {
-        rule = lowercase_ascii(std::move(rule));
-        if (rule == "<local>" && host.find('.') == std::string::npos) return true;
-        if (rule == "*" || wildcard_match(rule, host)) return true;
-    }
-    return false;
-}
-
 int hex_value(char value) {
     if (value >= '0' && value <= '9') return value - '0';
     if (value >= 'a' && value <= 'f') return value - 'a' + 10;
@@ -1108,9 +1073,9 @@ std::optional<std::string> select_http_proxy(
     cleanup();
     if (!scheme || !host || proxy_bypassed(*host, proxy.bypass)) return std::nullopt;
     if (lowercase_ascii(*scheme) == "https") {
-        return proxy.https_proxy ? proxy.https_proxy : proxy.http_proxy;
+        return proxy.https_proxy;
     }
-    return proxy.http_proxy ? proxy.http_proxy : proxy.https_proxy;
+    return proxy.http_proxy;
 }
 
 bool HttpDownloadManager::cancel(const std::string& id) {

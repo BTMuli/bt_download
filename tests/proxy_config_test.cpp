@@ -72,6 +72,26 @@ void run_proxy_config_tests() {
     expect(!bt::select_http_proxy("http://localhost/file", config),
         "Windows local-host bypass rule was ignored");
 
+    auto http_only = config;
+    http_only.https_proxy.reset();
+    expect(!bt::select_http_proxy("https://example.net/file", http_only),
+        "disabled HTTPS proxy borrowed the HTTP endpoint");
+    auto https_only = config;
+    https_only.http_proxy.reset();
+    expect(!bt::select_http_proxy("http://example.net/file", https_only),
+        "disabled HTTP proxy borrowed the HTTPS endpoint");
+    expect(bt::proxy_bypassed("172.31.255.255", {"172.16.0.0/12"})
+            && !bt::proxy_bypassed("172.32.0.1", {"172.16.0.0/12"}),
+        "IPv4 CIDR boundary was ignored");
+    expect(bt::proxy_bypassed("169.254.42.1", {"169.254/16"}),
+        "shortened macOS IPv4 network was ignored");
+    expect(bt::proxy_bypassed("[2001:db8:1::1]", {"2001:db8::/32"})
+            && !bt::proxy_bypassed("[2001:db8:8000::1]", {"2001:db8::/33"})
+            && !bt::proxy_bypassed("[2001:db8::1]", {"<local>"}),
+        "IPv6 CIDR or simple-host matching was incorrect");
+    expect(!bt::proxy_bypassed("10.0.0.1", {"10/99", "10/-1", "10/x", "10/8/1"}),
+        "invalid CIDR rule bypassed the proxy");
+
     const auto status = bt::proxy_status_json(config);
     expect(status.at("enabled") == true && status.at("peerConfigured") == true,
         "proxy status did not expose capability flags");

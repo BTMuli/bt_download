@@ -1,5 +1,8 @@
 #include "bt_download/proxy_config.hpp"
 
+#include <array>
+#include <charconv>
+#include <boost/asio/ip/address.hpp>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
@@ -12,6 +15,72 @@ constexpr std::size_t max_proxy_host_bytes = 255;
 constexpr std::size_t max_proxy_credential_bytes = 1024;
 constexpr std::size_t max_bypass_rules = 256;
 constexpr std::size_t max_bypass_rule_bytes = 512;
+
+std::string lowercase_ascii(std::string value) {
+    for (auto& character : value) {
+        if (character >= 'A' && character <= 'Z') character += 'a' - 'A';
+    }
+    return value;
+}
+
+bool wildcard_match(std::string_view pattern, std::string_view value) {
+    std::size_t pattern_index = 0;
+    std::size_t value_index = 0;
+    std::size_t wildcard_index = std::string_view::npos;
+    std::size_t wildcard_value_index = 0;
+    while (value_index < value.size()) {
+        if (pattern_index < pattern.size() && pattern[pattern_index] == value[value_index]) {
+            ++pattern_index;
+            ++value_index;
+        } else if (pattern_index < pattern.size() && pattern[pattern_index] == '*') {
+            wildcard_index = pattern_index++;
+            wildcard_value_index = value_index;
+        } else if (wildcard_index != std::string_view::npos) {
+            pattern_index = wildcard_index + 1;
+            value_index = ++wildcard_value_index;
+        } else {
+            return false;
+        }
+    }
+    while (pattern_index < pattern.size() && pattern[pattern_index] == '*') ++pattern_index;
+    return pattern_index == pattern.size();
+}
+
+template<std::size_t Size>
+bool prefix_matches(const std::array<unsigned char, Size>& address,
+                    const std::array<unsigned char, Size>& subnet, unsigned int prefix) {
+    if (prefix > Size * 8) return false;
+    for (std::size_t index = 0; index < Size && prefix > 0; ++index) {
+        const auto count = prefix >= 8 ? 8 : prefix;
+        const auto mask = (0xffU << (8 - count)) & 0xffU;
+        if ((address[index] & mask) != (subnet[index] & mask)) return false;
+        prefix -= count;
+    }
+    return true;
+}
+
+bool subnet_matches(std::string_view host, const std::string& rule) {
+    const auto slash = rule.find('/');
+    auto network = rule.substr(0, slash);
+    const auto prefix_text = std::string_view(rule).substr(slash + 1);
+    unsigned int prefix = 0;
+    const auto [end, result] = std::from_chars(
+        prefix_text.data(), prefix_text.data() + prefix_text.size(), prefix);
+    if (result != std::errc{} || end != prefix_text.data() + prefix_text.size()) return false;
+    if (network.find(':') == std::string::npos) {
+        std::size_t dots = 0;
+        for (const auto character : network) if (character == '.') ++dots;
+        for (; dots < 3; ++dots) network += ".0";
+    }
+    boost::system::error_code error;
+    const auto address = boost::asio::ip::make_address(host, error);
+    if (error) return false;
+    const auto subnet = boost::asio::ip::make_address(network, error);
+    if (error || address.is_v4() != subnet.is_v4()) return false;
+    return address.is_v4()
+        ? prefix_matches(address.to_v4().to_bytes(), subnet.to_v4().to_bytes(), prefix)
+        : prefix_matches(address.to_v6().to_bytes(), subnet.to_v6().to_bytes(), prefix);
+}
 
 std::optional<std::string> optional_string(
     const nlohmann::json& value, std::string_view name, std::size_t max_bytes) {
@@ -36,6 +105,24 @@ std::string required_string(
 }
 
 } // namespace
+
+bool proxy_bypassed(std::string host, const std::vector<std::string>& rules) {
+    host = lowercase_ascii(std::move(host));
+    while (!host.empty() && host.back() == '.') host.pop_back();
+    if (host.size() > 1 && host.front() == '[' && host.back() == ']') {
+        host = host.substr(1, host.size() - 2);
+    }
+    for (auto rule : rules) {
+        rule = lowercase_ascii(std::move(rule));
+        if (rule == "<local>" && host.find_first_of(".:") == std::string::npos) return true;
+        if (rule.find('/') != std::string::npos) {
+            if (subnet_matches(host, rule)) return true;
+        } else if (wildcard_match(rule, host)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 EngineProxyConfig parse_proxy_config(const nlohmann::json& value) {
     if (!value.is_object()) throw std::invalid_argument("proxy must be an object");
