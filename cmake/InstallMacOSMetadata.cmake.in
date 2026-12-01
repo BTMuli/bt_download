@@ -1,0 +1,9 @@
+execute_process(
+    COMMAND "@Python3_EXECUTABLE@"
+        "@CMAKE_CURRENT_SOURCE_DIR@/cmake/generate_macos_metadata.py"
+        --runtime "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}"
+        --installed "@VCPKG_INSTALLED_DIR@"
+        --triplet "@VCPKG_TARGET_TRIPLET@"
+        --version "@PROJECT_VERSION@"
+    COMMAND_ERROR_IS_FATAL ANY
+)

@@ -13,6 +13,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -714,6 +715,14 @@ struct HttpDownloadManager::Impl {
         auto& transfer = *request.transfer;
         request.easy = curl_easy_init();
         if (request.easy == nullptr) return false;
+#ifdef __APPLE__
+        const char* ca_file = std::getenv("SSL_CERT_FILE");
+        if (ca_file == nullptr) ca_file = "/etc/ssl/cert.pem";
+        if (curl_easy_setopt(request.easy, CURLOPT_CAINFO, ca_file) != CURLE_OK
+            || curl_easy_setopt(request.easy, CURLOPT_PROXY_CAINFO, ca_file) != CURLE_OK) {
+            return false;
+        }
+#endif
         bool proxy_configured = true;
         if (transfer.proxy.enabled) {
             const auto proxy = select_http_proxy(transfer.url, transfer.proxy);

@@ -89,6 +89,9 @@ endif()
 
 add_executable(bt_download src/main.cpp)
 target_link_libraries(bt_download PRIVATE bt_download_core)
+if(APPLE)
+    target_sources(bt_download PRIVATE src/posix_process_input.cpp)
+endif()
 
 if(WIN32)
     install(TARGETS bt_download
@@ -122,6 +125,14 @@ if(WIN32 AND MSVC AND DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPL
     install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/InstallReleaseMetadata.cmake")
 elseif(WIN32)
     message(WARNING "vcpkg paths are unavailable; release license and SBOM generation is disabled")
+elseif(APPLE)
+    if(NOT DEFINED VCPKG_INSTALLED_DIR OR NOT DEFINED VCPKG_TARGET_TRIPLET)
+        message(FATAL_ERROR "macOS runtime metadata requires vcpkg manifest dependencies")
+    endif()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    configure_file(cmake/InstallMacOSMetadata.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/InstallMacOSMetadata.cmake" @ONLY)
+    install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/InstallMacOSMetadata.cmake")
 endif()
 
 if(BT_DOWNLOAD_BUILD_TESTS)

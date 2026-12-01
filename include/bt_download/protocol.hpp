@@ -25,7 +25,7 @@ public:
     using Handler = std::function<nlohmann::json(const std::string&, const nlohmann::json&)>;
 
     ProtocolServer(std::istream& input, std::ostream& output, std::ostream& log, Handler handler);
-    int run();
+    int run(std::function<bool(std::string&)> read_line = {});
     void send_event(const std::string& method, const nlohmann::json& params);
 
 private:

@@ -31,9 +31,9 @@ nlohmann::json error_json(const RpcError& error) {
 ProtocolServer::ProtocolServer(std::istream& input, std::ostream& output, std::ostream& log, Handler handler)
     : input_(input), output_(output), log_(log), handler_(std::move(handler)) {}
 
-int ProtocolServer::run() {
+int ProtocolServer::run(std::function<bool(std::string&)> read_line) {
     std::string line;
-    while (std::getline(input_, line)) {
+    while (read_line ? read_line(line) : static_cast<bool>(std::getline(input_, line))) {
         if (line.size() > max_frame_bytes) {
             write({{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", error_json({-32600, "FRAME_TOO_LARGE", "request frame exceeds 1 MiB", false})}});
             continue;
