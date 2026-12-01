@@ -75,11 +75,11 @@ else()
 endif()
 if(WIN32)
     target_link_libraries(bt_download_core PRIVATE ole32 uuid)
+    target_compile_definitions(bt_download_core PUBLIC _WIN32_WINNT=0x0A00)
 endif()
 target_compile_definitions(bt_download_core PUBLIC
     BT_DOWNLOAD_VERSION="${PROJECT_VERSION}"
     BT_DOWNLOAD_PROTOCOL_VERSION="1.10"
-    _WIN32_WINNT=0x0A00
 )
 if(MSVC)
     target_compile_options(bt_download_core PRIVATE /W4 /permissive- /utf-8 /EHsc /Zc:__cplusplus)

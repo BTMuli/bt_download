@@ -8,6 +8,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+def is_build_metadata_only(installed: Path, name: str, triplet: str):
+    inventories = list((installed / "vcpkg/info").glob(f"{name}_*_{triplet}.list"))
+    if len(inventories) != 1:
+        return False
+    files = [line for line in inventories[0].read_text().splitlines()
+             if line and not line.endswith("/")]
+    metadata = {f"{triplet}/share/{name}/vcpkg.spdx.json",
+                f"{triplet}/share/{name}/vcpkg_abi_info.txt"}
+    return bool(files) and all(
+        file in metadata or (file.startswith(f"{triplet}/share/") and file.endswith(".cmake"))
+        for file in files
+    )
+
+
 def generate(runtime: Path, installed: Path, triplet: str, version: str):
     helper = runtime / "bt_download"
     if not helper.is_file():
@@ -40,8 +54,18 @@ def generate(runtime: Path, installed: Path, triplet: str, version: str):
     notices = ["bt_download third-party notices\nInstalled vcpkg build dependencies\n"]
     for name, record in sorted(records.items()):
         copyright_file = installed / triplet / "share" / name / "copyright"
-        text = copyright_file.read_text()
-        (licenses / f"{name}.txt").write_text(text)
+        build_only = False
+        if copyright_file.is_file():
+            text = copyright_file.read_text()
+            (licenses / f"{name}.txt").write_text(text)
+        else:
+            # vcpkg's boost-uninstall is an empty management port that installs
+            # only a CMake wrapper and package metadata, without a copyright.
+            # Check the actual inventory rather than ignoring missing licenses.
+            build_only = is_build_metadata_only(installed, name, triplet)
+            if not build_only:
+                raise FileNotFoundError(f"Missing dependency copyright: {copyright_file}")
+            text = "Build-only package: installs CMake files and package metadata, no runtime code.\n"
         notices.append(f"\n{'-' * 72}\n{name}\n{'-' * 72}\n{text}")
         package_version = record["Version"]
         if record.get("Port-Version", "0") != "0":
@@ -52,6 +76,8 @@ def generate(runtime: Path, installed: Path, triplet: str, version: str):
             "filesAnalyzed": False, "licenseConcluded": "NOASSERTION",
             "licenseDeclared": "NOASSERTION", "copyrightText": "NOASSERTION",
         })
+        if build_only:
+            packages[-1]["comment"] = text.strip()
         if name in {"curl", "libtorrent", "nlohmann-json"}:
             relationships.append({
                 "spdxElementId": "SPDXRef-Package-bt-download",
