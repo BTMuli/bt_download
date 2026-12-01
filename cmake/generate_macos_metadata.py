@@ -124,7 +124,7 @@ def generate(runtime: Path, installed: Path, triplet: str, version: str):
             "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
         })
     manifest = {"schemaVersion": 1, "architecture": "arm64",
-                "minimumSystemVersion": "13.0", "files": files}
+                "minimumSystemVersion": "15.0", "files": files}
     (runtime / "runtime-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n"
     )

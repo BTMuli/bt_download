@@ -53,13 +53,13 @@
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OBJCXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
         "VCPKG_TARGET_TRIPLET": "arm64-osx",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/vcpkg-triplets",
         "BT_DOWNLOAD_BUILD_TESTS": "OFF"
       },
       "environment": {
-        "MACOSX_DEPLOYMENT_TARGET": "13.0"
+        "MACOSX_DEPLOYMENT_TARGET": "15.0"
       }
     },
     {
@@ -80,13 +80,13 @@
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OBJCXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
         "VCPKG_TARGET_TRIPLET": "arm64-osx",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/vcpkg-triplets",
         "BT_DOWNLOAD_BUILD_TESTS": "OFF"
       },
       "environment": {
-        "MACOSX_DEPLOYMENT_TARGET": "13.0"
+        "MACOSX_DEPLOYMENT_TARGET": "15.0"
       }
     }
   ],
